@@ -1,5 +1,5 @@
 (() => {
-  const touchMode = window.matchMedia('(hover: none), (pointer: coarse)');
+  const touchMode = window.matchMedia('(max-width: 760px), (hover: none), (pointer: coarse)');
   const props = [
     [document.getElementById('vinylToggle'), 'vinyl'],
     [document.getElementById('plantToggle'), 'plant'],
@@ -59,7 +59,10 @@
       element.setAttribute('aria-pressed', String(active));
       softSound(kind);
     };
-    element.addEventListener('click', event => { if (touchMode.matches || event.detail === 0) toggle(); else softSound(kind); });
+    element.addEventListener('click', event => {
+      if (touchMode.matches || event.pointerType === 'touch' || event.detail === 0) toggle();
+      else softSound(kind);
+    });
     element.addEventListener('keydown', event => {
       if (event.key === 'Enter' || event.key === ' ') {
         event.preventDefault();
