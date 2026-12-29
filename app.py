@@ -1,5 +1,6 @@
 import base64
 import io
+import logging
 import os
 import time
 import unicodedata
@@ -18,6 +19,7 @@ from sarvamai import SarvamAI
 
 
 app = FastAPI(title="Previously On")
+logger = logging.getLogger("uvicorn.error")
 app.mount("/static", StaticFiles(directory="static"), name="static")
 
 MAX_REQUEST = 12 * 1024 * 1024
@@ -176,7 +178,10 @@ def matches_language_script(text: str, language: str) -> bool:
     if language == "English":
         letters = [char for char in text if char.isalpha()]
         return bool(letters) and all("LATIN" in unicodedata.name(char, "") for char in letters)
-    if language in {"Hindi", "Marathi", "Hinglish"}:
+    if language == "Hinglish":
+        # Hinglish is commonly written in Latin script as well as Devanagari.
+        return any(char.isalpha() for char in text)
+    if language in {"Hindi", "Marathi"}:
         return any("\u0900" <= char <= "\u097f" for char in text)
     return True
 
@@ -186,6 +191,19 @@ def sarvam_client() -> SarvamAI:
     if not key:
         raise HTTPException(500, "SARVAM_API_KEY is missing. Set it in this PowerShell window and restart the app.")
     return SarvamAI(api_subscription_key=key)
+
+
+def sarvam_failure(exc: Exception, operation: str) -> HTTPException:
+    status = getattr(exc, "status_code", None)
+    # Avoid logging request bodies, API keys, or uploaded story text.
+    logger.warning("Sarvam %s failed: status=%s type=%s", operation, status, type(exc).__name__)
+    messages = {
+        402: "Sarvam credits are exhausted. Check Billing in the Sarvam dashboard.",
+        401: "Sarvam rejected the API key. Check SARVAM_API_KEY and restart the server.",
+        403: "Sarvam denied access. Check the API key and account permissions.",
+        429: "Sarvam rate limit or budget limit reached. Check your dashboard.",
+    }
+    return HTTPException(status if status in messages else 502, messages.get(status, f"Sarvam {operation} failed. Check the PowerShell server log."))
 
 
 def extract_page_text(client: SarvamAI, image: UploadFile) -> str:
@@ -209,9 +227,9 @@ def extract_page_text(client: SarvamAI, image: UploadFile) -> str:
         raise HTTPException(502, f"Sarvam Document AI could not read this page ({state}).")
     result = client.doc_ai.get_results(job_id=job.job_id)
     blocks = []
-    for document in result.documents:
-        for page in document.pages:
-            blocks.extend(sorted(page.blocks, key=lambda block: block.reading_order or 0))
+    for document in result.documents or []:
+        for page in document.pages or []:
+            blocks.extend(sorted(page.blocks or [], key=lambda block: block.reading_order or 0))
     return "\n".join(block.text for block in blocks if getattr(block, "text", "")).strip()
 
 
@@ -259,8 +277,8 @@ def bookmark(
             parts.append("LAST PAGE TEXT (stop here; do not summarize beyond this):\n" + text)
         except HTTPException:
             raise
-        except Exception:
-            raise HTTPException(502, "Page scan failed. Please try again.") from None
+        except Exception as exc:
+            raise sarvam_failure(exc, "page scan") from None
     if voice_note and voice_note.filename:
         stream = validated_voice(voice_note)
         try:
@@ -271,8 +289,8 @@ def bookmark(
                 parts.append("READER'S VOICE NOTE:\n" + checked_text(transcript, "Voice note", 5000, multiline=True))
         except HTTPException:
             raise
-        except Exception:
-            raise HTTPException(502, "Voice note transcription failed. Please try again.") from None
+        except Exception as exc:
+            raise sarvam_failure(exc, "voice transcription") from None
     if not parts and page.strip():
         if previous_context.strip():
             parts.append("PREVIOUSLY SAVED STORY CONTEXT (the reader has advanced to a new stop):\n" + previous_context.strip())
@@ -301,7 +319,6 @@ def recap(body: RecapRequest):
         raise HTTPException(422, "A page number alone has no story details to recap. Add a page photo or voice note.")
     if language not in LANGUAGES:
         raise HTTPException(400, "Choose a supported recap language.")
-    language_code, speaker, tts_model = LANGUAGES[language]
     client = sarvam_client()
     prompt = f"""Summarize the actual story events in the supplied page text for a reader resuming a book.
 Book: {title}
@@ -327,21 +344,10 @@ Write a short plot recap in 2–4 sentences, around 40–65 words. Say who did w
                 break
         else:
             raise RuntimeError(f"Could not generate a recap in {language}. Please try again.")
-    except Exception:
-        raise HTTPException(502, "Sarvam couldn't create the recap. Please try again.") from None
-    try:
-        audio = client.text_to_speech.convert(
-            text=text,
-            language_code=language_code,
-            model=tts_model,
-            speaker=speaker,
-            output_audio_codec="mp3",
-            enable_preprocessing=True,
-        )
-        return {"recap": text, "language": language, "version": RECAP_VERSION, "audio_base64": audio.audios[0], "audio_type": "audio/mpeg", "audio_error": ""}
-    except Exception:
-        # A TTS failure should not hide the caption that was already generated.
-        return {"recap": text, "language": language, "version": RECAP_VERSION, "audio_base64": "", "audio_type": "audio/mpeg", "audio_error": "Speech generation failed."}
+    except Exception as exc:
+        raise sarvam_failure(exc, "recap") from None
+    # Return the caption immediately. The browser requests speech separately.
+    return {"recap": text, "language": language, "version": RECAP_VERSION, "audio_base64": "", "audio_type": "audio/mpeg"}
 
 
 @app.post("/api/speech")
@@ -367,5 +373,7 @@ def speech(body: SpeechRequest):
             enable_preprocessing=True,
         )
         return {"audio_base64": audio.audios[0], "audio_type": "audio/mpeg"}
-    except Exception:
-        raise HTTPException(502, "Sarvam couldn't make the audio. Please try again.") from None
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise sarvam_failure(exc, "speech") from None

@@ -301,7 +301,10 @@ function renderRecap(){const ep=selected();$('recapLanguage').textContent=langua
     persist();
     show('recap');
     if(ep.audio_base64)playReadyAudio();
-    else setStatus('recapStatus','Caption is ready. Tap Play recap to try the voice again.');
+    else {
+      setStatus('recapStatus','Caption is ready. Preparing audio...');
+      await requestSpeech(ep);
+    }
   }catch(e){show('recap');setStatus('recapStatus',readableError(e),true)}
 }$('language').addEventListener('change',()=>{language=$('language').value;const ep=selected();if(ep?.recap){const audio=document.getElementById('audio');audio.pause();audio.removeAttribute('src');audio.load();ep.recap='';ep.audio_base64='';makeRecap()}else renderRecap()});$('playButton').addEventListener('click',()=>{const ep=selected();if(!$('audio').src){if(ep?.recap)requestSpeech(ep);else makeRecap();return}if($('audio').paused)$('audio').play().catch(()=>setStatus('recapStatus','Tap Play recap once more to allow audio playback.',true));else $('audio').pause()});$('readMore').addEventListener('click',()=>{if(selected()){$('bookTitle').value=selected().title;show('save')}});$('backBook').addEventListener('click',()=>show(selected()?'book':'library'));$('audio').addEventListener('timeupdate',syncCaption);$('audio').addEventListener('ended',()=>highlightCaption(Math.max(0,captionSegments.length-1)));$('closeHow').addEventListener('click',()=>$('howDialog').close());$('howDialog').addEventListener('click',e=>{if(e.target===$('howDialog'))$('howDialog').close()});show('home');document.addEventListener('click',event=>{const button=event.target.closest('button');if(button&&!button.disabled)window.soundcnClick002?.play({volume:.14,playbackRate:.92})},{capture:true});
 </script></body></html>
