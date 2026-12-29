@@ -134,7 +134,11 @@ LANGUAGES = {
     "Hinglish": ("en-IN", "shubh_enhi_companion", "bulbul:v4-flash"),
     # Bulbul v3 supports these languages with its short speaker IDs.
     "Marathi": ("mr-IN", "shubh", "bulbul:v3"),
-    "Tamil": ("ta-IN", "shubh", "bulbul:v3"),
+    "Bengali": ("bn-IN", "rehan", "bulbul:v3"),
+    "Tamil": ("ta-IN", "ratan", "bulbul:v3"),
+    "Telugu": ("te-IN", "shubh", "bulbul:v3"),
+    "Gujarati": ("gu-IN", "ratan", "bulbul:v3"),
+    "Malayalam": ("ml-IN", "shubh", "bulbul:v3"),
 }
 
 RECAP_VERSION = 3
@@ -143,6 +147,21 @@ LANGUAGE_INSTRUCTIONS = {
     "Hindi": "Write natural Hindi in Devanagari. Use English words only where natural, in Latin letters.",
     "Marathi": "Write natural Marathi in Devanagari. Use English words only where natural, in Latin letters.",
     "Hinglish": "Write conversational Hinglish, naturally mixing Hindi in Devanagari with English in Latin letters.",
+    "Bengali": "Write natural Bengali in Bengali script. Use English words in Latin letters only where natural.",
+    "Tamil": "Write natural Tamil in Tamil script. Use English words in Latin letters only where natural.",
+    "Telugu": "Write natural Telugu in Telugu script. Use English words in Latin letters only where natural.",
+    "Gujarati": "Write natural Gujarati in Gujarati script. Use English words in Latin letters only where natural.",
+    "Malayalam": "Write natural Malayalam in Malayalam script. Use English words in Latin letters only where natural.",
+}
+
+SCRIPT_RANGES = {
+    "Hindi": (0x0900, 0x097F),
+    "Marathi": (0x0900, 0x097F),
+    "Bengali": (0x0980, 0x09FF),
+    "Gujarati": (0x0A80, 0x0AFF),
+    "Tamil": (0x0B80, 0x0BFF),
+    "Telugu": (0x0C00, 0x0C7F),
+    "Malayalam": (0x0D00, 0x0D7F),
 }
 
 
@@ -153,9 +172,10 @@ def matches_language_script(text: str, language: str) -> bool:
     if language == "Hinglish":
         # Hinglish is commonly written in Latin script as well as Devanagari.
         return any(char.isalpha() for char in text)
-    if language in {"Hindi", "Marathi"}:
-        return any("\u0900" <= char <= "\u097f" for char in text)
-    return True
+    if language in SCRIPT_RANGES:
+        start, end = SCRIPT_RANGES[language]
+        return any(start <= ord(char) <= end and char.isalpha() for char in text)
+    return False
 
 
 def sarvam_client() -> SarvamAI:
