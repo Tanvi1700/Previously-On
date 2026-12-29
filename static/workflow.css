@@ -1,0 +1,223 @@
+/* Shared reading room styles for the app screens. */
+:root {
+  --room: #e9e9e7;
+  --paper: #faf9f5;
+  --line-soft: #cecec8;
+  --ink-soft: #343630;
+  --muted-soft: #666861;
+  --sage: #dce4d9;
+  --slab: 'Antic Slab', Georgia, serif;
+  --body: 'General Sans', 'DM Sans', Arial, sans-serif;
+}
+
+body, button, input, select, textarea { font-family: var(--body); font-weight: 300; }
+.app .welcome-description { font-family: var(--body); font-weight: 300; }
+.app .screen[data-panel=save], .app .screen[data-panel=book],
+.app .screen[data-panel=recap], .app .screen[data-panel=loading] {
+  background: var(--room); color: var(--ink-soft); padding: 0;
+}
+.app .flow-shell {
+  display: grid; grid-template-columns: 40px minmax(0, 1fr); align-content: start;
+  gap: 0 18px; width: min(1120px, 100%); max-width: 1120px;
+  margin: 0 auto; padding: clamp(24px, 4vw, 54px) clamp(20px, 4vw, 48px) 64px;
+}
+.app .flow-shell .back-link {
+  grid-column: 1; grid-row: 1; width: 38px; height: 38px; margin: 0;
+  border: 1px solid var(--line-soft); border-radius: 50%; background: transparent;
+  color: var(--ink-soft); font-size: 20px; box-shadow: none;
+}
+.app .flow-shell .back-link:hover { background: var(--paper); }
+.app .flow-shell .flow-steps {
+  grid-column: 2; grid-row: 1; display: flex; flex-wrap: wrap; align-items: center;
+  gap: 6px 22px; margin: 0; padding: 0; border-bottom: 1px solid var(--line-soft);
+}
+.app .flow-shell .flow-steps button {
+  min-height: 38px; width: auto; padding: 0 0 9px; border: 0; border-radius: 0;
+  background: transparent; box-shadow: none; color: var(--muted-soft);
+  font: 300 14px/1.3 var(--body); position: relative;
+}
+.app.started .flow-shell .flow-steps button.active {
+  border: 0; background: transparent; box-shadow: none; color: var(--ink-soft); font-weight: 500;
+}
+.app .flow-shell .flow-steps button.active::after {
+  content: ''; position: absolute; bottom: -1px; left: 0; right: 0; height: 2px; background: #777c6e;
+}
+.app.started .screen .flow-shell .workflow-panel, .app .flow-shell .workflow-panel {
+  grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, .86fr) minmax(0, 1.14fr);
+  align-items: start; gap: 0; margin-top: clamp(30px, 5vw, 72px); padding: 0;
+  border: 0; border-radius: 0; background: transparent; box-shadow: none;
+}
+.app .flow-shell .workflow-lead { position: static; padding: 8px clamp(24px, 4vw, 54px) 18px 0; }
+.app .flow-shell .workflow-lead .headline, .app .loading-content .headline,
+.app dialog h2, .app .recap-paper strong {
+  font-family: var(--slab); font-weight: 400; letter-spacing: -.025em; color: var(--ink-soft);
+}
+.app .flow-shell .workflow-lead .headline {
+  font-size: clamp(32px, 4vw, 52px); line-height: 1.12; margin: 0 0 16px; max-width: none;
+}
+.app .flow-shell .workflow-lead h1 span { color: #818677; }
+.app .flow-shell .workflow-lead > p, .app .loading-content > p {
+  color: var(--muted-soft); font: 300 16px/1.65 var(--body); max-width: 36ch; margin: 0;
+}
+.app .flow-shell .workflow-lead::after {
+  content: ''; display: block; width: min(190px, 70%); height: 120px; margin-top: 34px;
+  background: url('/static/reading-mark.svg') left center / contain no-repeat;
+  opacity: .82; pointer-events: none;
+}
+.app .flow-shell .saved-summary { margin-top: 18px; color: var(--muted-soft); background: transparent; border: 0; padding: 0; }
+.app .flow-shell .workflow-form {
+  min-width: 0; border-left: 1px solid var(--line-soft); padding: 8px 0 16px clamp(24px, 4vw, 54px);
+}
+.app .flow-shell .form-label, .app .flow-shell .method-field small, .app .flow-shell .form-hint,
+.app .flow-shell .recap-meta, .app .flow-shell .status { font-family: var(--body); font-weight: 300; color: var(--muted-soft); }
+.app .flow-shell .form-label { font-size: 14px; color: var(--ink-soft); margin-bottom: 8px; }
+.app .flow-shell .book-input, .app .flow-shell .page-input, .app .flow-shell .language-select,
+.app .flow-shell .method-photo input[type=file], .app .flow-shell .method-voice .note-btn {
+  width: 100%; min-height: 48px; border: 1px solid #c5c7bf; border-radius: 7px;
+  background-color: var(--paper) !important; color: var(--ink-soft); box-shadow: none;
+  font: 300 15px/1.4 var(--body); padding: 12px 14px;
+}
+.app .flow-shell .language-select { padding-right: 38px; }
+.app .flow-shell input::placeholder { color: #797b74; opacity: 1; }
+.app .flow-shell .method-fieldset { border: 0; padding: 0; margin: 24px 0 0; min-width: 0; }
+.app .flow-shell .method-choices { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.app .flow-shell .method-choice {
+  display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 8px;
+  min-height: 76px; padding: 12px; border: 1px solid #c5c7bf; border-radius: 7px;
+  background: var(--paper) !important; color: var(--ink-soft); box-shadow: none; font: 300 14px/1.3 var(--body);
+}
+.app .flow-shell .method-choice:has(input:checked) { background: var(--sage) !important; border-color: #86917e; }
+.app .flow-shell .method-choice .method-icon { width: 20px; height: 20px; color: #606b5a; }
+.app .flow-shell .method-field { margin-top: 16px; }
+.app .flow-shell .workflow-form .method-page.active { display: block; width: 100%; }
+.app .flow-shell .workflow-form .save-actions { display: flex; float: none; clear: both; width: 100%; }
+.app .flow-shell .workflow-form .save-actions .pill { width: auto; }
+.app .flow-shell .save-actions, .app .flow-shell .book-actions { margin-top: 22px; gap: 14px; }
+.app .flow-shell .pill, .app .flow-shell .play-button {
+  border: 1px solid #343630; border-radius: 999px; background: #343630; color: #fff;
+  padding: 11px 20px; min-height: 44px; box-shadow: none; font: 400 14px/1.3 var(--body);
+}
+.app .flow-shell .pill:hover, .app .flow-shell .play-button:hover { background: #50564a; }
+.app .flow-shell .text-action, .app .flow-shell .read-more { color: var(--ink-soft); font: 300 14px/1.4 var(--body); text-decoration: underline; text-underline-offset: 4px; }
+.app .flow-shell .recap-line { font: 400 clamp(19px, 2.1vw, 26px)/1.5 var(--slab); color: var(--ink-soft); }
+.app .flow-shell .caption-sentence { padding: 3px 5px; border-radius: 4px; }
+.app .flow-shell .caption-sentence.active { background: var(--sage); color: var(--ink-soft); }
+.app .flow-shell.loading-flow {
+  display: grid; grid-template-columns: minmax(0, 1fr); place-items: center;
+  width: 100%; max-width: none; min-height: calc(100svh - 120px);
+  margin: 0; padding: 24px; gap: 0;
+}
+.app .loading-flow .loading-content {
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  width: min(480px, 100%); margin: 0 auto; text-align: center;
+}
+.app .loading-flow .loading-spinner { flex: none; margin: 0 0 16px; }
+.app .loading-flow .loading-content > p { margin: 10px auto 0; }
+.app .loading-content .headline { font-size: clamp(28px, 4vw, 44px); line-height: 1.2; }
+.app dialog { background: var(--room); color: var(--ink-soft); border: 1px solid var(--line-soft); border-radius: 12px; box-shadow: 0 14px 40px #24251f26; }
+.app dialog h2 { font-size: clamp(27px, 3vw, 38px); line-height: 1.2; }
+.app dialog p, .app dialog li { font-family: var(--body); font-weight: 300; color: var(--muted-soft); }
+.app .footer { background: var(--room) !important; }
+.app.started .footer-badge { background: transparent; }
+
+/* Match the homepage Continue action across the reading flow. */
+.app .flow-shell .pill, .app .flow-shell .play-button,
+.app .flow-shell .generate-button, .app .flow-shell .text-action,
+.app .flow-shell .read-more {
+  width: auto; min-height: 36px; padding: 4px 0; border: 0; border-radius: 0;
+  background: transparent !important; box-shadow: none; color: #656860 !important;
+  font: 400 clamp(15px, 1.5vw, 19px)/1.25 var(--slab); text-decoration: none;
+}
+.app .flow-shell .pill:hover, .app .flow-shell .play-button:hover,
+.app .flow-shell .generate-button:hover, .app .flow-shell .text-action:hover,
+.app .flow-shell .read-more:hover {
+  background: transparent !important; color: var(--ink-soft) !important;
+  text-decoration: underline; text-underline-offset: 4px;
+}
+.app .flow-shell .pill [aria-hidden=true], .app .flow-shell .generate-button [aria-hidden=true] { display: none; }
+@media (max-width: 760px) {
+  .app .flow-shell { padding: 22px 20px 42px; gap: 0 12px; grid-template-columns: 36px minmax(0, 1fr); }
+  .app .flow-shell .flow-steps { gap: 5px 12px; }
+  .app .flow-shell .flow-steps button { font-size: 12px; }
+  .app.started .screen .flow-shell .workflow-panel, .app .flow-shell .workflow-panel { grid-template-columns: 1fr; margin-top: 26px; }
+  .app .flow-shell .workflow-lead { padding: 0 0 20px; }
+  .app .flow-shell .workflow-lead .headline { font-size: clamp(29px, 7vw, 38px); margin-bottom: 10px; }
+  .app .flow-shell .workflow-lead::after { display: none; }
+  .app .flow-shell .workflow-form { border-left: 0; border-top: 1px solid var(--line-soft); padding: 20px 0 0; }
+  .app .flow-shell .method-choice { min-height: 65px; padding: 8px; font-size: 12px; }
+}
+
+/* Preferred language */
+.app .flow-shell .language-picker {
+  position: relative;
+  width: 100%;
+  margin-top: 2px;
+}
+.app .flow-shell .language-picker .language-select {
+  appearance: none;
+  -webkit-appearance: none;
+  display: block;
+  width: 100%;
+  min-height: 48px;
+  padding: 12px 44px 12px 14px;
+  border: 1px solid #bfc3b9;
+  border-radius: 8px;
+  background: var(--paper) !important;
+  color: var(--ink-soft);
+  font: 300 15px/1.4 var(--body);
+  cursor: pointer;
+}
+.app .flow-shell .language-picker .language-select:hover { border-color: #858e7d; }
+.app .flow-shell .language-picker .language-select:focus-visible {
+  outline: 2px solid #818c77;
+  outline-offset: 3px;
+}
+.app .flow-shell .language-chevron {
+  position: absolute;
+  right: 15px;
+  top: 50%;
+  width: 18px;
+  height: 18px;
+  transform: translateY(-50%);
+  fill: none;
+  stroke: #626b5c;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+
+/* Touch controls keep decorative motion off until tapped. */
+@media (hover: none), (pointer: coarse) {
+  .intro-small-plant:hover, .intro-small-plant:focus-visible,
+  .intro-hanging-plant:hover, .intro-hanging-plant:focus-visible {
+    animation: none;
+  }
+  .intro-vinyl:hover .record-disc, .intro-vinyl:focus-visible .record-disc {
+    animation: none;
+  }
+  .intro-small-plant.touch-active { animation: gentlePlantHover 4s ease-in-out infinite; }
+  .intro-hanging-plant.touch-active { animation: hangingSwing 4.8s ease-in-out infinite; }
+  .intro-vinyl.touch-active .record-disc { animation: recordSpin 2.8s linear infinite; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .intro-small-plant.touch-active, .intro-hanging-plant.touch-active,
+  .intro-vinyl.touch-active .record-disc { animation: none; }
+}
+
+/* Clicked decorative objects also work with a keyboard on desktop. */
+@media (hover: hover) and (pointer: fine) {
+  .intro-small-plant.touch-active { animation: gentlePlantHover 4s ease-in-out infinite; }
+  .intro-hanging-plant.touch-active { animation: hangingSwing 4.8s ease-in-out infinite; }
+  .intro-vinyl.touch-active .record-disc { animation: recordSpin 2.8s linear infinite; }
+}
+.hero-prop, .intro-hanging-plant { cursor: pointer; touch-action: manipulation; }
+@media (prefers-reduced-motion: reduce) {
+  .intro-small-plant.touch-active, .intro-hanging-plant.touch-active,
+  .intro-vinyl.touch-active .record-disc { animation: none; }
+}
+
+.app .scan-preview { margin-top: 14px; color: var(--muted-soft); font: 300 14px/1.6 var(--body); }
+.app .scan-preview[hidden] { display: none; }
+.app .scan-preview summary { cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+.app .scan-preview p { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 220px; overflow: auto; margin: 8px 0 0; }
