@@ -32,3 +32,9 @@ Episode history and generated audio are stored in this browser's local storage. 
 - Bulbul text-to-speech for audio
 
 Use an image with readable print and a voice note recorded close to the microphone. This is a demo; review generated summaries against the page, since OCR and AI can make mistakes. The page-number detector is best-effort and may need manual correction.
+
+## Input validation
+
+Page photos must be single-frame JPG or PNG images under 10 MB and 20 megapixels. The server decodes and re-encodes them before sending them to Document AI. Voice recordings are converted to PCM WAV and limited to 30 seconds. Book titles, page numbers, language selections, and API request fields are validated on the server.
+
+For public deployment, add authentication, rate limiting, and infrastructure-level request limits to protect your Sarvam API quota. Input validation alone cannot prevent all abuse.

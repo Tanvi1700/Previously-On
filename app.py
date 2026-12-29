@@ -3,17 +3,156 @@ import io
 import os
 import time
 import unicodedata
+import warnings
+import wave
 from pathlib import Path
 from typing import Optional
+from urllib.parse import urlsplit
 
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
-from fastapi.responses import FileResponse
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
+from PIL import Image, ImageOps, UnidentifiedImageError
+from pydantic import BaseModel, ConfigDict, Field, StrictStr
 from sarvamai import SarvamAI
 
 
 app = FastAPI(title="Previously On")
 app.mount("/static", StaticFiles(directory="static"), name="static")
+
+MAX_REQUEST = 12 * 1024 * 1024
+MAX_PHOTO = 10 * 1024 * 1024
+MAX_AUDIO = 4 * 1024 * 1024
+MAX_PIXELS = 20_000_000
+
+
+@app.middleware("http")
+async def limit_request_size(request, call_next):
+    if request.method == "POST" and request.url.path in {"/api/bookmark", "/api/recap", "/api/speech"}:
+        origin = request.headers.get("origin")
+        if origin:
+            try:
+                parsed = urlsplit(origin)
+                same_origin = parsed.scheme == request.url.scheme and parsed.netloc == request.url.netloc
+            except ValueError:
+                same_origin = False
+            if not same_origin:
+                return JSONResponse({"detail": "Cross-origin requests are not allowed."}, status_code=403)
+        length = request.headers.get("content-length")
+        if length:
+            try:
+                if int(length) < 0 or int(length) > MAX_REQUEST:
+                    return JSONResponse({"detail": "Request is too large."}, status_code=413)
+            except ValueError:
+                return JSONResponse({"detail": "Invalid request length."}, status_code=400)
+        body = bytearray()
+        async for chunk in request.stream():
+            if len(body) + len(chunk) > MAX_REQUEST:
+                return JSONResponse({"detail": "Request is too large."}, status_code=413)
+            body.extend(chunk)
+        # Replay the bounded body for FastAPI's multipart and JSON parsers.
+        request._body = bytes(body)
+    return await call_next(request)
+
+
+async def check_bookmark_fields(request: Request):
+    form = await request.form()
+    allowed = {"title", "page", "previous_context", "image", "voice_note"}
+    seen = set()
+    for key, _ in form.multi_items():
+        if key not in allowed or key in seen:
+            raise HTTPException(422, "Unexpected or repeated bookmark field.")
+        seen.add(key)
+
+
+def checked_text(value: str, name: str, max_length: int, multiline: bool = False) -> str:
+    value = value.strip()
+    if len(value) > max_length:
+        raise HTTPException(422, f"{name} is too long.")
+    for char in value:
+        if char in "<>" or (unicodedata.category(char).startswith("C") and not (multiline and char in "\n\r\t")):
+            raise HTTPException(422, f"{name} contains unsupported characters.")
+    return value
+
+
+def checked_page(value: str) -> str:
+    value = value.strip()
+    if value and (not value.isascii() or not value.isdigit() or len(value) > 5 or int(value) < 1):
+        raise HTTPException(422, "Page number must be a whole number from 1 to 99999.")
+    return value
+
+
+def validated_photo(image: UploadFile) -> tuple[str, io.BytesIO, str]:
+    suffix = Path(image.filename or "").suffix.lower()
+    formats = {".jpg": ("JPEG", "image/jpeg"), ".jpeg": ("JPEG", "image/jpeg"), ".png": ("PNG", "image/png")}
+    if suffix not in formats:
+        raise HTTPException(415, "Only JPG and PNG page photos are accepted.")
+    raw = image.file.read(MAX_PHOTO + 1)
+    if not raw or len(raw) > MAX_PHOTO:
+        raise HTTPException(413, "Choose a photo smaller than 10 MB.")
+    expected, mime = formats[suffix]
+    if image.content_type not in {mime, "application/octet-stream"}:
+        raise HTTPException(415, "The photo type does not match its extension.")
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", Image.DecompressionBombWarning)
+            with Image.open(io.BytesIO(raw)) as probe:
+                if probe.format != expected or probe.width * probe.height > MAX_PIXELS:
+                    raise ValueError("Invalid image format or dimensions")
+                if getattr(probe, "n_frames", 1) != 1:
+                    raise ValueError("Animated images are unsupported")
+                probe.verify()
+            with Image.open(io.BytesIO(raw)) as source:
+                clean = ImageOps.exif_transpose(source).convert("RGB")
+                clean.load()
+                clean.info.clear()
+                output = io.BytesIO()
+                clean.save(output, format=expected)
+                output.seek(0)
+                return ("page.jpg" if expected == "JPEG" else "page.png", output, mime)
+    except (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError, Image.DecompressionBombWarning):
+        raise HTTPException(415, "This file is not a valid supported photo, or its dimensions are too large.") from None
+
+
+def validated_voice(note: UploadFile) -> io.BytesIO:
+    if Path(note.filename or "").suffix.lower() != ".wav" or note.content_type not in {"audio/wav", "audio/x-wav", "audio/wave", "application/octet-stream"}:
+        raise HTTPException(415, "Voice notes must be recorded as WAV audio.")
+    raw = note.file.read(MAX_AUDIO + 1)
+    if not raw or len(raw) > MAX_AUDIO:
+        raise HTTPException(413, "Voice notes must be smaller than 4 MB.")
+    try:
+        with wave.open(io.BytesIO(raw), "rb") as audio:
+            channels, width, rate, frames, compression, _ = audio.getparams()
+            if compression != "NONE" or channels not in (1, 2) or width != 2 or not 8000 <= rate <= 48000 or not 0 < frames <= rate * 30:
+                raise ValueError("Unsupported audio")
+            samples = audio.readframes(frames)
+            if len(samples) != frames * channels * width:
+                raise ValueError("Incomplete audio")
+    except (wave.Error, EOFError, ValueError):
+        raise HTTPException(415, "Please record a valid voice note under 30 seconds.") from None
+    stream = io.BytesIO()
+    with wave.open(stream, "wb") as cleaned:
+        cleaned.setnchannels(channels)
+        cleaned.setsampwidth(width)
+        cleaned.setframerate(rate)
+        cleaned.writeframes(samples)
+    stream.seek(0)
+    stream.name = "voice-note.wav"
+    return stream
+
+
+class RecapRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    title: StrictStr = Field(max_length=200)
+    context: StrictStr = Field(max_length=30000)
+    language: StrictStr = Field(max_length=20)
+    page: StrictStr = Field(default="", max_length=5)
+
+
+class SpeechRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    text: StrictStr = Field(max_length=2500)
+    language: StrictStr = Field(max_length=20)
 
 LANGUAGES = {
     "English": ("en-IN", "simran_en_customer", "bulbul:v4-flash"),
@@ -50,16 +189,7 @@ def sarvam_client() -> SarvamAI:
 
 
 def extract_page_text(client: SarvamAI, image: UploadFile) -> str:
-    filename = image.filename or "last-page.jpg"
-    suffix = Path(filename).suffix.lower()
-    supported = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".tif": "image/tiff", ".tiff": "image/tiff"}
-    if suffix not in supported:
-        raise HTTPException(415, "Please upload a JPG, PNG, or TIFF photo. HEIC photos need to be saved as JPG first.")
-    raw = image.file.read()
-    if not raw:
-        raise HTTPException(400, "The selected photo is empty. Choose the photo again.")
-    stream = io.BytesIO(raw)
-    content_type = supported[suffix]
+    filename, stream, content_type = validated_photo(image)
     job = client.doc_ai.parse(
         file=[(filename, stream, content_type)],
         language="en-IN",
@@ -104,12 +234,18 @@ def home():
 
 @app.post("/api/bookmark")
 def bookmark(
+    _fields: None = Depends(check_bookmark_fields),
     title: str = Form(...),
     page: str = Form(""),
     previous_context: str = Form(""),
     image: Optional[UploadFile] = File(None),
     voice_note: Optional[UploadFile] = File(None),
 ):
+    title = checked_text(title, "Book title", 200)
+    page = checked_page(page)
+    previous_context = checked_text(previous_context, "Previous context", 30000, multiline=True)
+    if not title or not any(char.isalnum() for char in title):
+        raise HTTPException(422, "Enter a valid book title.")
     if not image and not voice_note and not page.strip():
         raise HTTPException(400, "Add a page photo, a short voice note, or the page number.")
     client = sarvam_client()
@@ -119,24 +255,24 @@ def bookmark(
             text = extract_page_text(client, image)
             if sum(char.isalpha() for char in text) < 20:
                 raise HTTPException(422, "The photo scan did not find enough readable story text. Upload a clearer photo with the page text visible.")
+            text = checked_text(text, "Scanned text", 28000, multiline=True)
             parts.append("LAST PAGE TEXT (stop here; do not summarize beyond this):\n" + text)
         except HTTPException:
             raise
-        except Exception as exc:
-            raise HTTPException(502, f"Page scan failed: {exc}") from exc
+        except Exception:
+            raise HTTPException(502, "Page scan failed. Please try again.") from None
     if voice_note and voice_note.filename:
-        raw = voice_note.file.read()
-        if raw:
-            stream = io.BytesIO(raw)
-            stream.name = voice_note.filename
-            try:
-                transcript = client.speech_to_text.transcribe(
-                    file=stream, model="saaras:v4", mode="transcribe"
-                ).transcript
-                if transcript:
-                    parts.append("READER'S VOICE NOTE:\n" + transcript)
-            except Exception as exc:
-                raise HTTPException(502, f"Voice note transcription failed: {exc}") from exc
+        stream = validated_voice(voice_note)
+        try:
+            transcript = client.speech_to_text.transcribe(
+                file=stream, model="saaras:v4", mode="transcribe"
+            ).transcript
+            if transcript:
+                parts.append("READER'S VOICE NOTE:\n" + checked_text(transcript, "Voice note", 5000, multiline=True))
+        except HTTPException:
+            raise
+        except Exception:
+            raise HTTPException(502, "Voice note transcription failed. Please try again.") from None
     if not parts and page.strip():
         if previous_context.strip():
             parts.append("PREVIOUSLY SAVED STORY CONTEXT (the reader has advanced to a new stop):\n" + previous_context.strip())
@@ -151,7 +287,11 @@ def bookmark(
 
 
 @app.post("/api/recap")
-def recap(payload: dict):
+def recap(body: RecapRequest):
+    payload = body.model_dump()
+    checked_page(payload["page"])
+    checked_text(payload["title"], "Book title", 200)
+    checked_text(payload["context"], "Story context", 30000, multiline=True)
     title = str(payload.get("title", "")).strip()
     context = str(payload.get("context", "")).strip()
     language = str(payload.get("language", "English"))
@@ -187,8 +327,8 @@ Write a short plot recap in 2–4 sentences, around 40–65 words. Say who did w
                 break
         else:
             raise RuntimeError(f"Could not generate a recap in {language}. Please try again.")
-    except Exception as exc:
-        raise HTTPException(502, f"Sarvam couldn't create the recap: {exc}") from exc
+    except Exception:
+        raise HTTPException(502, "Sarvam couldn't create the recap. Please try again.") from None
     try:
         audio = client.text_to_speech.convert(
             text=text,
@@ -199,13 +339,15 @@ Write a short plot recap in 2–4 sentences, around 40–65 words. Say who did w
             enable_preprocessing=True,
         )
         return {"recap": text, "language": language, "version": RECAP_VERSION, "audio_base64": audio.audios[0], "audio_type": "audio/mpeg", "audio_error": ""}
-    except Exception as exc:
+    except Exception:
         # A TTS failure should not hide the caption that was already generated.
-        return {"recap": text, "language": language, "version": RECAP_VERSION, "audio_base64": "", "audio_type": "audio/mpeg", "audio_error": str(exc)}
+        return {"recap": text, "language": language, "version": RECAP_VERSION, "audio_base64": "", "audio_type": "audio/mpeg", "audio_error": "Speech generation failed."}
 
 
 @app.post("/api/speech")
-def speech(payload: dict):
+def speech(body: SpeechRequest):
+    payload = body.model_dump()
+    checked_text(payload["text"], "Caption", 2500, multiline=True)
     text = str(payload.get("text", "")).strip()
     language = str(payload.get("language", "English"))
     if not text:
@@ -225,5 +367,5 @@ def speech(payload: dict):
             enable_preprocessing=True,
         )
         return {"audio_base64": audio.audios[0], "audio_type": "audio/mpeg"}
-    except Exception as exc:
-        raise HTTPException(502, f"Sarvam couldn't make the audio: {exc}") from exc
+    except Exception:
+        raise HTTPException(502, "Sarvam couldn't make the audio. Please try again.") from None
