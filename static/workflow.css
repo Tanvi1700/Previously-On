@@ -305,6 +305,7 @@ body, button, input, select, textarea { font-family: var(--body); font-weight: 3
 }
 
 /* Photo selection keeps the control, filename and hint in separate rows. */
+.app .flow-shell .method-choices { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .app .flow-shell .method-photo { position: relative; }
 .app .flow-shell .method-photo input[type=file] {
   position: absolute; width: 1px; height: 1px; min-height: 0; padding: 0;

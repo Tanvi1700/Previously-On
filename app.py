@@ -5,7 +5,6 @@ import os
 import time
 import unicodedata
 import warnings
-import wave
 from pathlib import Path
 from typing import Optional
 from urllib.parse import urlsplit
@@ -59,7 +58,7 @@ async def limit_request_size(request, call_next):
 
 async def check_bookmark_fields(request: Request):
     form = await request.form()
-    allowed = {"title", "page", "previous_context", "image", "voice_note"}
+    allowed = {"title", "page", "previous_context", "image"}
     seen = set()
     for key, _ in form.multi_items():
         if key not in allowed or key in seen:
@@ -114,33 +113,6 @@ def validated_photo(image: UploadFile) -> tuple[str, io.BytesIO, str]:
                 return ("page.jpg" if expected == "JPEG" else "page.png", output, mime)
     except (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError, Image.DecompressionBombWarning):
         raise HTTPException(415, "This file is not a valid supported photo, or its dimensions are too large.") from None
-
-
-def validated_voice(note: UploadFile) -> io.BytesIO:
-    if Path(note.filename or "").suffix.lower() != ".wav" or note.content_type not in {"audio/wav", "audio/x-wav", "audio/wave", "application/octet-stream"}:
-        raise HTTPException(415, "Voice notes must be recorded as WAV audio.")
-    raw = note.file.read(MAX_AUDIO + 1)
-    if not raw or len(raw) > MAX_AUDIO:
-        raise HTTPException(413, "Voice notes must be smaller than 4 MB.")
-    try:
-        with wave.open(io.BytesIO(raw), "rb") as audio:
-            channels, width, rate, frames, compression, _ = audio.getparams()
-            if compression != "NONE" or channels not in (1, 2) or width != 2 or not 8000 <= rate <= 48000 or not 0 < frames <= rate * 30:
-                raise ValueError("Unsupported audio")
-            samples = audio.readframes(frames)
-            if len(samples) != frames * channels * width:
-                raise ValueError("Incomplete audio")
-    except (wave.Error, EOFError, ValueError):
-        raise HTTPException(415, "Please record a valid voice note under 30 seconds.") from None
-    stream = io.BytesIO()
-    with wave.open(stream, "wb") as cleaned:
-        cleaned.setnchannels(channels)
-        cleaned.setsampwidth(width)
-        cleaned.setframerate(rate)
-        cleaned.writeframes(samples)
-    stream.seek(0)
-    stream.name = "voice-note.wav"
-    return stream
 
 
 class RecapRequest(BaseModel):
@@ -257,15 +229,14 @@ def bookmark(
     page: str = Form(""),
     previous_context: str = Form(""),
     image: Optional[UploadFile] = File(None),
-    voice_note: Optional[UploadFile] = File(None),
 ):
     title = checked_text(title, "Book title", 200)
     page = checked_page(page)
     previous_context = checked_text(previous_context, "Previous context", 30000, multiline=True)
     if not title or not any(char.isalnum() for char in title):
         raise HTTPException(422, "Enter a valid book title.")
-    if not image and not voice_note and not page.strip():
-        raise HTTPException(400, "Add a page photo, a short voice note, or the page number.")
+    if not image and not page.strip():
+        raise HTTPException(400, "Add a page photo or the page number.")
     client = sarvam_client()
     parts = []
     if image and image.filename:
@@ -279,18 +250,6 @@ def bookmark(
             raise
         except Exception as exc:
             raise sarvam_failure(exc, "page scan") from None
-    if voice_note and voice_note.filename:
-        stream = validated_voice(voice_note)
-        try:
-            transcript = client.speech_to_text.transcribe(
-                file=stream, model="saaras:v4", mode="transcribe"
-            ).transcript
-            if transcript:
-                parts.append("READER'S VOICE NOTE:\n" + checked_text(transcript, "Voice note", 5000, multiline=True))
-        except HTTPException:
-            raise
-        except Exception as exc:
-            raise sarvam_failure(exc, "voice transcription") from None
     if not parts and page.strip():
         if previous_context.strip():
             parts.append("PREVIOUSLY SAVED STORY CONTEXT (the reader has advanced to a new stop):\n" + previous_context.strip())
@@ -299,7 +258,7 @@ def bookmark(
         parts.append("READER'S STOP: page " + page.strip())
     context = "\n\n".join(parts).strip()
     if not context:
-        raise HTTPException(422, "I couldn't read text from that photo. Try a sharper, well-lit JPG or PNG, or add a short voice note.")
+        raise HTTPException(422, "I couldn't read text from that photo. Try a sharper, well-lit JPG or PNG,.")
     detected_page = extract_page_number(context)
     return {"title": title.strip(), "page": page.strip() or detected_page, "context": context}
 
@@ -316,7 +275,7 @@ def recap(body: RecapRequest):
     if not title or not context:
         raise HTTPException(400, "Save a reading stop before generating a recap.")
     if context.startswith("No page text or story note was provided."):
-        raise HTTPException(422, "A page number alone has no story details to recap. Add a page photo or voice note.")
+        raise HTTPException(422, "A page number alone has no story details to recap. Add a page photo.")
     if language not in LANGUAGES:
         raise HTTPException(400, "Choose a supported recap language.")
     client = sarvam_client()
@@ -329,7 +288,7 @@ Source material:
 {context}
 </source>
 
-Write a short plot recap in 2–4 sentences, around 40–65 words. Say who did what, what changed, and any important consequence explicitly present in the source. Prioritize LAST PAGE TEXT when present. Use a voice note or previously saved context only to clarify the page. Summarize the events themselves in plain, natural language. Avoid commentary about the reader, the photo, the summary, or the app. Do not start with 'In this passage', 'The reader', or 'This recap'. Do not invent events, names, motivations, or anything from later pages. An ending question is optional and only useful if the source leaves a specific event unresolved. Return only the recap text."""
+Write a short plot recap in 2–4 sentences, around 40–65 words. Say who did what, what changed, and any important consequence explicitly present in the source. Prioritize LAST PAGE TEXT when present. Use previously saved context only to clarify the page. Summarize the events themselves in plain, natural language. Avoid commentary about the reader, the photo, the summary, or the app. Do not start with 'In this passage', 'The reader', or 'This recap'. Do not invent events, names, motivations, or anything from later pages. An ending question is optional and only useful if the source leaves a specific event unresolved. Return only the recap text."""
     try:
         for attempt in range(2):
             response = client.chat.completions_v2(
